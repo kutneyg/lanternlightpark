@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-const MUSIC_SRC = '/assets/aistudio/Winter_s_Quiet_Hour_5060c8a8.mp3';
+const BASE_URL = import.meta.env.BASE_URL.endsWith('/')
+  ? import.meta.env.BASE_URL
+  : `${import.meta.env.BASE_URL}/`;
+const MUSIC_SRC = `${BASE_URL}assets/aistudio/Winter_s_Quiet_Hour_5060c8a8.mp3`;
 const VOLUME_STORAGE_KEY = 'lanternlight-park-music-volume';
 const DEFAULT_VOLUME = 0.35;
 const FADE_IN_MS = 2200;

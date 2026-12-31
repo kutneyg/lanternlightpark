@@ -1,9 +1,13 @@
 import { CreationMeta, CreationType, Vec2 } from './types';
 
+const BASE_URL = import.meta.env.BASE_URL.endsWith('/')
+  ? import.meta.env.BASE_URL
+  : `${import.meta.env.BASE_URL}/`;
+
 export const SCENE_ASPECT = 16 / 9;
-export const BACKGROUND_ASSET = '/assets/aistudio/background_snow_image_9da43647.jpeg';
-export const CHARACTER_IDLE_ASSET = '/assets/aistudio/chibi_character_533d1e9e.png';
-export const CHARACTER_ROLL_ASSET = '/assets/aistudio/chibi_character_roll_6af99316.png';
+export const BACKGROUND_ASSET = `${BASE_URL}assets/aistudio/background_snow_image_9da43647.jpeg`;
+export const CHARACTER_IDLE_ASSET = `${BASE_URL}assets/aistudio/chibi_character_533d1e9e.png`;
+export const CHARACTER_ROLL_ASSET = `${BASE_URL}assets/aistudio/chibi_character_roll_6af99316.png`;
 
 export const MAX_PARK_CREATIONS = 24;
 export const BLIZZARD_DURATION = 4.0;
@@ -17,7 +21,7 @@ export const CREATION_META: Record<CreationType, CreationMeta> = {
     label: 'Classic Snowman',
     actionLabel: 'Rolling a snowman...',
     admireLabel: 'Admiring the snowman',
-    assetPath: '/assets/aistudio/snowman_a74bbdca.png',
+    assetPath: `${BASE_URL}assets/aistudio/snowman_a74bbdca.png`,
     baseHeightFrac: 0.145,
     buildDuration: 15,
     collisionRadius: 0.056,
@@ -28,7 +32,7 @@ export const CREATION_META: Record<CreationType, CreationMeta> = {
     label: 'Mini Igloo',
     actionLabel: 'Shaping a mini igloo...',
     admireLabel: 'Warming by the igloo',
-    assetPath: '/assets/aistudio/igloo_8590da02.png',
+    assetPath: `${BASE_URL}assets/aistudio/igloo_8590da02.png`,
     baseHeightFrac: 0.118,
     buildDuration: 18,
     collisionRadius: 0.072,
@@ -41,7 +45,7 @@ export const CREATION_META: Record<CreationType, CreationMeta> = {
     label: 'Snow Fort',
     actionLabel: 'Stacking a snow fort...',
     admireLabel: 'Inspecting the snow fort',
-    assetPath: '/assets/aistudio/fort_fc906ddd.png',
+    assetPath: `${BASE_URL}assets/aistudio/fort_fc906ddd.png`,
     baseHeightFrac: 0.115,
     buildDuration: 19,
     collisionRadius: 0.078,
@@ -52,7 +56,7 @@ export const CREATION_META: Record<CreationType, CreationMeta> = {
     label: 'Snow Ducks',
     actionLabel: 'Sculpting snow ducks...',
     admireLabel: 'Smiling at the snow ducks',
-    assetPath: '/assets/aistudio/snowducks_7873ba35.png',
+    assetPath: `${BASE_URL}assets/aistudio/snowducks_7873ba35.png`,
     baseHeightFrac: 0.078,
     buildDuration: 12,
     collisionRadius: 0.052,
