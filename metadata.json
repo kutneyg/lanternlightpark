@@ -1,0 +1,6 @@
+{
+  "name": "Lanternlight Park",
+  "description": "A cozy, interactive winter park diorama where a bundled-up wanderer builds snowmen, igloos, forts, and snow ducks under gently falling snow.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
