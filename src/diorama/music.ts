@@ -5,10 +5,11 @@ const BASE_URL = import.meta.env.BASE_URL.endsWith('/')
   : `${import.meta.env.BASE_URL}/`;
 const MUSIC_SRC = `${BASE_URL}assets/aistudio/Winter_s_Quiet_Hour_5060c8a8.mp3`;
 const VOLUME_STORAGE_KEY = 'lanternlight-park-music-volume';
+const MUTED_STORAGE_KEY = 'lanternlight-park-music-muted';
 const DEFAULT_VOLUME = 0.35;
 const FADE_IN_MS = 2200;
 const MANUAL_FADE_IN_MS = 900;
-const MANUAL_FADE_OUT_MS = 320;
+const MANUAL_FADE_OUT_MS = 300;
 
 function readSavedVolume(): number {
   try {
@@ -32,6 +33,22 @@ function saveVolume(vol: number): void {
   }
 }
 
+function readSavedMuted(): boolean {
+  try {
+    return window.localStorage.getItem(MUTED_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function saveMuted(muted: boolean): void {
+  try {
+    window.localStorage.setItem(MUTED_STORAGE_KEY, muted ? 'true' : 'false');
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export interface BackgroundMusicControls {
   isPlaying: boolean;
   isMuted: boolean;
@@ -48,6 +65,7 @@ export function useBackgroundMusic(): BackgroundMusicControls {
   const autoAttemptedRef = useRef<boolean>(false);
   const isPlayingRef = useRef<boolean>(false);
   const isMutedRef = useRef<boolean>(false);
+  const playTokenRef = useRef<number>(0);
 
   const [volume, setVolumeState] = useState<number>(DEFAULT_VOLUME);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
@@ -78,7 +96,6 @@ export function useBackgroundMusic(): BackgroundMusicControls {
       const step = (now: number) => {
         const elapsed = Math.max(0, now - startTime);
         const t = Math.max(0, Math.min(1, elapsed / durationMs));
-        // Smooth ease-out curve for gentle, cozy fades
         const eased = 1 - Math.pow(1 - t, 2.2);
         const nextVol = startVol + (clampedTarget - startVol) * eased;
         audio.volume = Math.max(0, Math.min(1, nextVol));
@@ -100,16 +117,24 @@ export function useBackgroundMusic(): BackgroundMusicControls {
     async (durationMs: number): Promise<boolean> => {
       const audio = audioRef.current;
       if (!audio) return false;
-
-      if (volumeRef.current <= 0.001) {
-        // Respect a saved volume of 0 by treating it as muted
+      if (volumeRef.current <= 0.001 || userDismissedRef.current) {
         return false;
       }
 
+      const token = ++playTokenRef.current;
+
       try {
+        audio.muted = false;
         if (audio.paused) {
           audio.volume = 0;
           await audio.play();
+        }
+        // Bail out immediately if the user turned music off while play() was resolving
+        if (token !== playTokenRef.current || userDismissedRef.current) {
+          audio.pause();
+          audio.muted = true;
+          audio.volume = 0;
+          return false;
         }
         isPlayingRef.current = true;
         isMutedRef.current = false;
@@ -127,17 +152,22 @@ export function useBackgroundMusic(): BackgroundMusicControls {
 
   useEffect(() => {
     const initialVolume = readSavedVolume();
+    const initialMuted = readSavedMuted();
     volumeRef.current = initialVolume;
+    userDismissedRef.current = initialMuted;
+    isMutedRef.current = initialMuted;
     setVolumeState(initialVolume);
+    setIsMuted(initialMuted);
 
     const audio = new Audio(MUSIC_SRC);
     audio.loop = true;
     audio.preload = 'auto';
     audio.volume = 0;
+    audio.muted = initialMuted;
     audioRef.current = audio;
 
-    // Gentle attempt on mount (browsers may allow or block depending on policy)
-    if (!autoAttemptedRef.current && initialVolume > 0) {
+    // Gentle autoplay attempt on mount unless the user previously turned music off
+    if (!autoAttemptedRef.current && !initialMuted && initialVolume > 0) {
       autoAttemptedRef.current = true;
       void startPlaybackWithFade(FADE_IN_MS);
     }
@@ -147,7 +177,6 @@ export function useBackgroundMusic(): BackgroundMusicControls {
       if (userDismissedRef.current || isPlayingRef.current) return;
       const target = e.target as HTMLElement | null;
       if (target?.closest('[data-music-control="true"]')) {
-        // Music control button manages its own toggle
         return;
       }
       if (volumeRef.current <= 0.001) return;
@@ -165,6 +194,7 @@ export function useBackgroundMusic(): BackgroundMusicControls {
     return () => {
       window.removeEventListener('pointerdown', handleFirstInteraction, true);
       window.removeEventListener('keydown', handleFirstInteraction, true);
+      playTokenRef.current++;
       cancelFade();
       audio.pause();
       audio.src = '';
@@ -176,17 +206,26 @@ export function useBackgroundMusic(): BackgroundMusicControls {
     const audio = audioRef.current;
     if (!audio) return;
 
-    if (isPlayingRef.current && !isMutedRef.current) {
+    const currentlyAudible =
+      isPlayingRef.current && !isMutedRef.current && !audio.paused && volumeRef.current > 0.001;
+
+    if (currentlyAudible) {
+      playTokenRef.current++;
       userDismissedRef.current = true;
       isMutedRef.current = true;
+      saveMuted(true);
       setIsMuted(true);
       fadeTo(0, MANUAL_FADE_OUT_MS, () => {
         audio.pause();
+        audio.muted = true;
+        audio.volume = 0;
         isPlayingRef.current = false;
         setIsPlaying(false);
       });
     } else {
       userDismissedRef.current = false;
+      isMutedRef.current = false;
+      saveMuted(false);
       if (volumeRef.current <= 0.001) {
         volumeRef.current = DEFAULT_VOLUME;
         setVolumeState(DEFAULT_VOLUME);
@@ -209,16 +248,25 @@ export function useBackgroundMusic(): BackgroundMusicControls {
       cancelFade();
 
       if (clamped <= 0.001) {
-        audio.volume = 0;
+        playTokenRef.current++;
+        userDismissedRef.current = true;
         isMutedRef.current = true;
+        isPlayingRef.current = false;
+        saveMuted(true);
+        audio.volume = 0;
+        audio.muted = true;
+        audio.pause();
         setIsMuted(true);
+        setIsPlaying(false);
         return;
       }
 
+      userDismissedRef.current = false;
+      saveMuted(false);
       if (audio.paused) {
-        userDismissedRef.current = false;
         void startPlaybackWithFade(300);
       } else {
+        audio.muted = false;
         audio.volume = clamped;
         if (isMutedRef.current) {
           isMutedRef.current = false;

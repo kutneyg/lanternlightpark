@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  Bell,
+  BellOff,
   Check,
   Copy,
   Crosshair,
@@ -8,7 +10,6 @@ import {
   Snowflake,
   Sparkles,
   Trash2,
-  Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
@@ -216,14 +217,14 @@ export default function App() {
           <button
             type="button"
             onClick={handleToggleSound}
-            aria-label={hud.soundEnabled ? 'Mute sound effects' : 'Enable sound effects'}
+            aria-label={hud.soundEnabled ? 'Mute chimes' : 'Enable chimes'}
             title={hud.soundEnabled ? 'Mute chimes' : 'Enable gentle chimes'}
             className="flex h-10 w-10 items-center justify-center rounded-full border border-[#fff0d2]/15 bg-[#101828]/65 text-[#f8f4ec]/90 shadow-[0_8px_28px_rgba(4,8,18,0.34)] backdrop-blur-md transition duration-150 hover:border-[#f5d89e]/35 hover:bg-[#1a243a]/80 hover:text-[#fff5dc] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f5d89e]/70 active:scale-95"
           >
             {hud.soundEnabled ? (
-              <Volume2 className="h-4 w-4" aria-hidden="true" />
+              <Bell className="h-4 w-4 text-[#f5d89e]" aria-hidden="true" />
             ) : (
-              <VolumeX className="h-4 w-4" aria-hidden="true" />
+              <BellOff className="h-4 w-4 text-[#f8f4ec]/65" aria-hidden="true" />
             )}
           </button>
 
@@ -340,59 +341,64 @@ export default function App() {
         </div>
       )}
 
-      {/* Bottom-right subtle Music toggle + expandable volume slider */}
-      {hud.isLoaded && (
-        <div
-          ref={musicControlRef}
-          data-music-control="true"
-          onMouseEnter={() => setSliderHovered(true)}
-          onMouseLeave={() => setSliderHovered(false)}
-          className="hud-enter absolute bottom-4 right-4 z-20 flex items-center sm:bottom-5 sm:right-5"
-        >
-          <div className="flex h-10 items-center rounded-full border border-[#fff0d2]/15 bg-[#101828]/65 shadow-[0_8px_28px_rgba(4,8,18,0.36)] backdrop-blur-md transition-colors duration-150 hover:border-[#f5d89e]/35">
-            <div
-              className={`flex items-center gap-2.5 overflow-hidden transition-[max-width,opacity,padding] duration-200 ease-out ${
-                showSlider
-                  ? 'max-w-[152px] pl-3.5 pr-1 opacity-100'
-                  : 'max-w-0 pl-0 pr-0 opacity-0 pointer-events-none'
-              }`}
-              aria-hidden={!showSlider}
-            >
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.01}
-                value={music.isMuted ? 0 : music.volume}
-                onChange={(e) => music.setVolume(Number(e.target.value))}
-                aria-label="Background music volume"
-                tabIndex={showSlider ? 0 : -1}
-                className="music-slider w-[86px]"
-                style={{
-                  background: `linear-gradient(to right, #f5d89e ${volumePercent}%, rgba(248, 244, 236, 0.22) ${volumePercent}%)`,
-                }}
-              />
-              <span className="w-7 text-right text-[11px] tabular-nums text-[#f8f4ec]/80">
-                {volumePercent}%
-              </span>
-            </div>
-
-            <button
-              type="button"
-              onClick={handleMusicButtonClick}
-              aria-label={music.isMuted ? 'Play background music' : 'Mute background music'}
-              title={music.isMuted ? 'Play music' : 'Mute music'}
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#f8f4ec]/90 transition duration-150 hover:text-[#fff5dc] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f5d89e]/70 active:scale-95"
-            >
-              {music.isMuted ? (
-                <VolumeX className="h-4 w-4 text-[#f8f4ec]/65" aria-hidden="true" />
-              ) : (
-                <Music className="h-4 w-4 text-[#f5d89e]" aria-hidden="true" />
-              )}
-            </button>
+      {/* Bottom-right Music On / Off toggle + expandable volume slider */}
+      <div
+        ref={musicControlRef}
+        data-music-control="true"
+        onMouseEnter={() => setSliderHovered(true)}
+        onMouseLeave={() => setSliderHovered(false)}
+        className="hud-enter absolute bottom-4 right-4 z-20 flex items-center sm:bottom-5 sm:right-5"
+      >
+        <div className="flex h-10 items-center rounded-full border border-[#fff0d2]/18 bg-[#101828]/72 shadow-[0_8px_28px_rgba(4,8,18,0.4)] backdrop-blur-md transition-colors duration-150 hover:border-[#f5d89e]/40">
+          <div
+            className={`flex items-center gap-2.5 overflow-hidden transition-[max-width,opacity,padding] duration-200 ease-out ${
+              showSlider
+                ? 'max-w-[152px] pl-3.5 pr-1 opacity-100'
+                : 'max-w-0 pl-0 pr-0 opacity-0 pointer-events-none'
+            }`}
+            aria-hidden={!showSlider}
+          >
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.01}
+              value={music.isMuted ? 0 : music.volume}
+              onChange={(e) => music.setVolume(Number(e.target.value))}
+              aria-label="Background music volume"
+              tabIndex={showSlider ? 0 : -1}
+              className="music-slider w-[86px]"
+              style={{
+                background: `linear-gradient(to right, #f5d89e ${volumePercent}%, rgba(248, 244, 236, 0.22) ${volumePercent}%)`,
+              }}
+            />
+            <span className="w-7 text-right text-[11px] tabular-nums text-[#f8f4ec]/80">
+              {volumePercent}%
+            </span>
           </div>
+
+          <button
+            type="button"
+            onClick={handleMusicButtonClick}
+            aria-pressed={!music.isMuted}
+            aria-label={music.isMuted ? 'Turn music on' : 'Turn music off'}
+            title={music.isMuted ? 'Turn music on' : 'Turn music off'}
+            className="inline-flex h-10 shrink-0 items-center gap-2 rounded-full px-3.5 text-[13px] font-medium tracking-[0.01em] text-[#f8f4ec]/95 transition duration-150 whitespace-nowrap hover:text-[#fff5dc] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f5d89e]/70 active:scale-95"
+          >
+            {music.isMuted ? (
+              <>
+                <VolumeX className="h-4 w-4 text-[#f8f4ec]/65" aria-hidden="true" />
+                <span>Music Off</span>
+              </>
+            ) : (
+              <>
+                <Music className="h-4 w-4 text-[#f5d89e]" aria-hidden="true" />
+                <span>Music On</span>
+              </>
+            )}
+          </button>
         </div>
-      )}
+      </div>
 
       {/* Whisper-quiet bottom interaction hint (fades away after first click or while tuning) */}
       {hud.isLoaded && !hud.tuningMode && (
