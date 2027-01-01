@@ -53,9 +53,12 @@ export function drawAmbientLightHalos(
   totalTime: number,
   stormIntensity: number,
   holidayAlpha: number,
-  reducedMotion: boolean
+  reducedMotion: boolean,
+  hasBridge = true,
+  sceneAlpha = 1
 ): void {
-  const visibility = 1 - stormIntensity * 0.55;
+  const visibility = (1 - stormIntensity * 0.55) * sceneAlpha;
+  if (visibility <= 0.005) return;
   const motionScale = reducedMotion ? 0.3 : 1.0;
 
   ctx.save();
@@ -114,7 +117,7 @@ export function drawAmbientLightHalos(
   }
 
   // Faint colorful water reflection ripples beneath bridge when Christmas lights are glowing
-  if (holidayAlpha > 0.04) {
+  if (hasBridge && holidayAlpha > 0.04) {
     const bridgeCenter = evalArcPoint(
       tuning.bridge.left,
       tuning.bridge.peak,
@@ -160,10 +163,11 @@ export function drawHolidayLightStrings(
   totalTime: number,
   masterAlpha: number,
   stormIntensity: number,
-  reducedMotion: boolean
+  reducedMotion: boolean,
+  sceneAlpha = 1
 ): void {
-  if (masterAlpha <= 0.01) return;
-  const visibility = masterAlpha * (1 - stormIntensity * 0.45);
+  if (masterAlpha <= 0.01 || sceneAlpha <= 0.005) return;
+  const visibility = masterAlpha * (1 - stormIntensity * 0.45) * sceneAlpha;
   const scaleRef = sceneW / 1344;
   const motionScale = reducedMotion ? 0.25 : 1.0;
 
@@ -257,17 +261,19 @@ export function drawChimneySmoke(
   ctx: CanvasRenderingContext2D,
   puffs: SmokePuff[],
   sceneToCanvas: SceneToCanvasFn,
-  sceneW: number
+  sceneW: number,
+  sceneAlpha = 1
 ): void {
-  if (puffs.length === 0) return;
+  if (puffs.length === 0 || sceneAlpha <= 0.005) return;
 
   ctx.save();
   for (const puff of puffs) {
     const pos = sceneToCanvas(puff.x, puff.y);
     const r = Math.max(2, puff.radius * sceneW);
+    const a = puff.alpha * sceneAlpha;
     const grad = ctx.createRadialGradient(pos.x, pos.y, r * 0.08, pos.x, pos.y, r);
-    grad.addColorStop(0, `rgba(218, 224, 238, ${(puff.alpha * 0.9).toFixed(3)})`);
-    grad.addColorStop(0.45, `rgba(192, 202, 224, ${(puff.alpha * 0.48).toFixed(3)})`);
+    grad.addColorStop(0, `rgba(218, 224, 238, ${(a * 0.9).toFixed(3)})`);
+    grad.addColorStop(0.45, `rgba(192, 202, 224, ${(a * 0.48).toFixed(3)})`);
     grad.addColorStop(1, 'rgba(176, 188, 214, 0)');
     ctx.fillStyle = grad;
     ctx.beginPath();
@@ -286,19 +292,21 @@ export function drawBridgeWalker(
   bridge: BridgePath,
   sceneToCanvas: SceneToCanvasFn,
   sceneH: number,
-  stormIntensity: number
+  stormIntensity: number,
+  walkerScale = 0.044,
+  sceneAlpha = 1
 ): void {
-  if (!walker.active) return;
+  if (!walker.active || sceneAlpha <= 0.005) return;
   const t = walker.direction === 1 ? walker.progress : 1 - walker.progress;
   const p = evalArcPoint(bridge.left, bridge.peak, bridge.right, t);
   const pos = sceneToCanvas(p.x, p.y);
 
-  // Subtle fade near both bridge entrances so the walker emerges gently from the trees/lamps
+  // Subtle fade near both path ends so the walker emerges gently from the trees/cottages
   const edgeFade = Math.min(1, walker.progress / 0.12, (1 - walker.progress) / 0.12);
-  const alpha = edgeFade * 0.88 * (1 - stormIntensity * 0.65);
+  const alpha = edgeFade * 0.88 * (1 - stormIntensity * 0.65) * sceneAlpha;
   if (alpha <= 0.02) return;
 
-  const h = sceneH * 0.044;
+  const h = sceneH * walkerScale;
   const bob = Math.abs(Math.sin(walker.stepPhase)) * h * 0.05;
   const stride = Math.sin(walker.stepPhase) * h * 0.13;
   const lean = walker.direction * 0.06;
@@ -418,22 +426,25 @@ export function drawTuningOverlay(
   handles: TuneHandle[],
   tuning: BackgroundTuningConfig,
   selectedHandleKey: string | null,
-  sceneToCanvas: SceneToCanvasFn
+  sceneToCanvas: SceneToCanvasFn,
+  showBridge = true
 ): void {
   ctx.save();
 
-  // Dashed bridge path arc preview
-  ctx.strokeStyle = 'rgba(134, 212, 255, 0.72)';
-  ctx.lineWidth = 1.6;
-  ctx.setLineDash([5, 5]);
-  ctx.beginPath();
-  for (let i = 0; i <= 24; i++) {
-    const pt = evalArcPoint(tuning.bridge.left, tuning.bridge.peak, tuning.bridge.right, i / 24);
-    const pos = sceneToCanvas(pt.x, pt.y);
-    if (i === 0) ctx.moveTo(pos.x, pos.y);
-    else ctx.lineTo(pos.x, pos.y);
+  // Dashed bridge path arc preview (only on scenes with a bridge)
+  if (showBridge) {
+    ctx.strokeStyle = 'rgba(134, 212, 255, 0.72)';
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([5, 5]);
+    ctx.beginPath();
+    for (let i = 0; i <= 24; i++) {
+      const pt = evalArcPoint(tuning.bridge.left, tuning.bridge.peak, tuning.bridge.right, i / 24);
+      const pos = sceneToCanvas(pt.x, pt.y);
+      if (i === 0) ctx.moveTo(pos.x, pos.y);
+      else ctx.lineTo(pos.x, pos.y);
+    }
+    ctx.stroke();
   }
-  ctx.stroke();
 
   // Dashed holiday string endpoint guides
   ctx.strokeStyle = 'rgba(255, 166, 152, 0.65)';

@@ -7,19 +7,30 @@ import {
   clampToWalkableArea,
   isPointInWalkableArea,
 } from './sceneConfig';
-import { ActiveBuild, CharacterState, Creation, CreationType, SavedDioramaState, Vec2 } from './types';
+import {
+  ActiveBuild,
+  CharacterState,
+  Creation,
+  CreationType,
+  PuppyState,
+  SavedDioramaState,
+  SceneId,
+  Vec2,
+} from './types';
 
 function makeId(): string {
   return `cr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
 export function pickNextCreationType(existing: Creation[]): CreationType {
-  // Gently favor less-represented creation types so the park has cozy variety
+  // Gently favor less-represented creation types so all 6 snow sculptures appear nicely
   const counts: Record<CreationType, number> = {
     snowman: 0,
     igloo: 0,
     ducks: 0,
     fort: 0,
+    snowpuppy: 0,
+    snowcastle: 0,
   };
   for (const c of existing) {
     counts[c.type] = (counts[c.type] || 0) + 1;
@@ -37,9 +48,10 @@ export function isSpotClear(
   y: number,
   type: CreationType,
   existing: Creation[],
-  relaxFactor = 1.0
+  relaxFactor = 1.0,
+  sceneId: SceneId = 'park'
 ): boolean {
-  if (!isPointInWalkableArea(x, y)) return false;
+  if (!isPointInWalkableArea(x, y, sceneId)) return false;
   const rNew = CREATION_META[type].collisionRadius * relaxFactor;
   for (const c of existing) {
     const rOther = CREATION_META[c.type].collisionRadius * relaxFactor;
@@ -54,18 +66,21 @@ export function isSpotClear(
 }
 
 /**
- * Finds a cozy open spot in the snowy foreground park for the next snow sculpture.
+ * Finds a cozy open spot in the snowy foreground for the next snow sculpture.
  */
-export function pickClearBuildSpot(existing: Creation[], type: CreationType): Vec2 | null {
+export function pickClearBuildSpot(
+  existing: Creation[],
+  type: CreationType,
+  sceneId: SceneId = 'park'
+): Vec2 | null {
   if (existing.length >= MAX_PARK_CREATIONS) return null;
 
-  // Try strict spacing first, then progressively relax slightly as the park gets fuller
   const relaxSteps = [1.05, 0.88, 0.74, 0.62];
   for (const relax of relaxSteps) {
     for (let attempt = 0; attempt < 90; attempt++) {
       const x = 0.1 + Math.random() * 0.8;
-      const y = 0.72 + Math.random() * 0.21;
-      if (isSpotClear(x, y, type, existing, relax)) {
+      const y = 0.71 + Math.random() * 0.22;
+      if (isSpotClear(x, y, type, existing, relax, sceneId)) {
         return { x, y };
       }
     }
@@ -74,35 +89,35 @@ export function pickClearBuildSpot(existing: Creation[], type: CreationType): Ve
   return null;
 }
 
-export function pickWanderSpot(): Vec2 {
+export function pickWanderSpot(sceneId: SceneId = 'park'): Vec2 {
   for (let i = 0; i < 40; i++) {
     const x = 0.12 + Math.random() * 0.76;
-    const y = 0.73 + Math.random() * 0.2;
-    if (isPointInWalkableArea(x, y)) {
+    const y = 0.72 + Math.random() * 0.21;
+    if (isPointInWalkableArea(x, y, sceneId)) {
       return { x, y };
     }
   }
-  return { x: 0.48, y: 0.86 };
+  return clampToWalkableArea(0.48, 0.86, sceneId);
 }
 
-export function createInitialCharacter(): CharacterState {
+export function createInitialCharacter(sceneId: SceneId = 'park'): CharacterState {
   const firstType: CreationType = 'snowman';
-  const startX = 0.44;
-  const startY = 0.87;
+  const start = clampToWalkableArea(0.44, 0.87, sceneId);
+  const stand = clampToWalkableArea(start.x - 0.045, start.y + 0.008, sceneId);
   return {
     phase: 'building',
-    x: startX - 0.045,
-    y: startY + 0.008,
-    targetX: startX - 0.045,
-    targetY: startY + 0.008,
+    x: stand.x,
+    y: stand.y,
+    targetX: stand.x,
+    targetY: stand.y,
     facing: 1,
     walkCycle: 0,
     phaseTimer: 0,
     phaseDuration: CREATION_META[firstType].buildDuration,
     activeBuild: {
       type: firstType,
-      x: startX,
-      y: startY,
+      x: start.x,
+      y: start.y,
       scale: 1.0,
       flipX: false,
       progress: 0.22,
@@ -110,6 +125,25 @@ export function createInitialCharacter(): CharacterState {
     },
     pendingUserSpot: null,
     admiringCreationId: null,
+    lastStepDist: 0,
+    stepSide: 1,
+  };
+}
+
+export function createInitialPuppy(sceneId: SceneId = 'park'): PuppyState {
+  const spot = clampToWalkableArea(0.57, 0.885, sceneId);
+  return {
+    phase: 'sitting',
+    x: spot.x,
+    y: spot.y,
+    targetX: spot.x,
+    targetY: spot.y,
+    facing: -1,
+    trotCycle: 0,
+    phaseTimer: 0,
+    phaseDuration: 4.5,
+    hopTimer: 0,
+    glowTimer: 0,
     lastStepDist: 0,
     stepSide: 1,
   };
@@ -164,15 +198,13 @@ export function saveDioramaState(creations: Creation[], character: CharacterStat
 
 /**
  * Deterministic timestamp-based catch-up simulation.
- * Advances walking, building, admiring, and starting new creations across
- * elapsed real time while the tab was away or closed.
  */
 export function advanceSimulationOffline(
   creations: Creation[],
   character: CharacterState,
-  elapsedSeconds: number
+  elapsedSeconds: number,
+  sceneId: SceneId = 'park'
 ): { creations: Creation[]; character: CharacterState; builtCount: number } {
-  // Cap offline simulation to 2 hours max to keep catch-up instant & tidy
   let remaining = Math.min(Math.max(0, elapsedSeconds), 7200);
   let builtCount = 0;
 
@@ -215,10 +247,10 @@ export function advanceSimulationOffline(
 
         if (creations.length < MAX_PARK_CREATIONS) {
           const nextType = pickNextCreationType(creations);
-          const spot = pickClearBuildSpot(creations, nextType);
+          const spot = pickClearBuildSpot(creations, nextType, sceneId);
           if (spot) {
             const standOffset = Math.random() > 0.5 ? -0.044 : 0.044;
-            const stand = clampToWalkableArea(spot.x + standOffset, spot.y + 0.008);
+            const stand = clampToWalkableArea(spot.x + standOffset, spot.y + 0.008, sceneId);
             const activeBuild: ActiveBuild = {
               type: nextType,
               x: spot.x,
@@ -238,8 +270,7 @@ export function advanceSimulationOffline(
           }
         }
 
-        // Park is full — stroll peacefully
-        const wander = pickWanderSpot();
+        const wander = pickWanderSpot(sceneId);
         character.targetX = wander.x;
         character.targetY = wander.y;
         character.facing = wander.x >= character.x ? 1 : -1;
@@ -289,26 +320,26 @@ export function advanceSimulationOffline(
   return { creations, character, builtCount };
 }
 
-export function hydrateInitialState(): {
+export function hydrateInitialState(sceneId: SceneId = 'park'): {
   creations: Creation[];
   character: CharacterState;
   caughtUpCount: number;
 } {
   const saved = loadSavedState();
   if (!saved) {
-    // Seed a single welcoming creation already finished? Even cozier: start right as
-    // our little character is joyfully rolling the first snowman (~22% progress)
-    // so the user watches it come to life right away!
     const creations: Creation[] = [];
-    const character = createInitialCharacter();
+    const character = createInitialCharacter(sceneId);
     return { creations, character, caughtUpCount: 0 };
   }
 
-  const creations: Creation[] = saved.creations.slice(0, MAX_PARK_CREATIONS).map((c) => ({
-    ...c,
-    bounceTimer: 0,
-    glowTimer: 0,
-  }));
+  const creations: Creation[] = saved.creations
+    .filter((c) => c.type in CREATION_META)
+    .slice(0, MAX_PARK_CREATIONS)
+    .map((c) => ({
+      ...c,
+      bounceTimer: 0,
+      glowTimer: 0,
+    }));
 
   const character: CharacterState = {
     phase: saved.character.phase || 'idle',
@@ -328,7 +359,7 @@ export function hydrateInitialState(): {
   };
 
   const elapsedSec = Math.max(0, (Date.now() - (saved.lastUpdatedAt || Date.now())) / 1000);
-  const { builtCount } = advanceSimulationOffline(creations, character, elapsedSec);
+  const { builtCount } = advanceSimulationOffline(creations, character, elapsedSec, sceneId);
 
   return { creations, character, caughtUpCount: builtCount };
 }

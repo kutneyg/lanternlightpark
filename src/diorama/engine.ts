@@ -17,15 +17,22 @@ import {
   CHARACTER_WALK_SPEED,
   CREATION_META,
   MAX_PARK_CREATIONS,
+  PUPPY_BASE_HEIGHT_FRAC,
+  PUPPY_TROT_SPEED,
+  SCENES,
   SCENE_ASPECT,
+  SCENE_ORDER,
   clampToWalkableArea,
   getPerspectiveScale,
+  loadSavedSceneId,
+  saveSceneId,
 } from './sceneConfig';
 import { CozySound } from './sound';
 import { LoadedAssets, loadAllDioramaAssets } from './sprites';
 import {
   advanceSimulationOffline,
   createInitialCharacter,
+  createInitialPuppy,
   hydrateInitialState,
   isSpotClear,
   pickClearBuildSpot,
@@ -44,6 +51,8 @@ import {
   Footprint,
   HolidayLightMode,
   HudSnapshot,
+  PuppyState,
+  SceneId,
   SmokePuff,
   SnowParticle,
   SparkleParticle,
@@ -94,6 +103,7 @@ export class WinterDioramaEngine {
 
   private creations: Creation[] = [];
   private character: CharacterState;
+  private puppy: PuppyState;
   private footprints: Footprint[] = [];
   private snow: SnowParticle[] = [];
   private blizzardSnow: SnowParticle[] = [];
@@ -121,7 +131,17 @@ export class WinterDioramaEngine {
   private hasInteracted = false;
 
   private hoverCreationId: string | null = null;
+  private hoverPuppy = false;
   private mediaQuery: MediaQueryList | null = null;
+
+  // Selectable backdrop state & gentle crossfade
+  private sceneId: SceneId = loadSavedSceneId();
+  private prevSceneId: SceneId | null = null;
+  private sceneFade = 1.0;
+  private prevTuning: BackgroundTuningConfig | null = null;
+  private prevWindowStates = new Map<string, WindowLifeState>();
+  private prevSmokePuffs: SmokePuff[] = [];
+  private prevBridgeWalker: BridgeWalker | null = null;
 
   // Ambient atmosphere, holiday lights, chimney smoke, rare background events
   private tuning: BackgroundTuningConfig;
@@ -172,11 +192,12 @@ export class WinterDioramaEngine {
     this.onHudUpdate = onHudUpdate;
     this.onFirstInteract = onFirstInteract;
 
-    const hydrated = hydrateInitialState();
+    const hydrated = hydrateInitialState(this.sceneId);
     this.creations = hydrated.creations;
     this.character = hydrated.character;
+    this.puppy = createInitialPuppy(this.sceneId);
 
-    this.tuning = loadTuningConfig();
+    this.tuning = loadTuningConfig(this.sceneId);
     this.initWindowStates();
     this.seedInitialSmoke();
 
@@ -357,7 +378,7 @@ export class WinterDioramaEngine {
         this.hiddenAt = null;
         if (elapsedSec > 2.5 && !this.blizzard.active) {
           const prevCount = this.creations.length;
-          advanceSimulationOffline(this.creations, this.character, elapsedSec);
+          advanceSimulationOffline(this.creations, this.character, elapsedSec, this.sceneId);
           if (this.creations.length > prevCount) {
             const newest = this.creations[this.creations.length - 1];
             newest.glowTimer = 1.6;
@@ -459,6 +480,35 @@ export class WinterDioramaEngine {
     return null;
   }
 
+  private getPuppyDrawRect(): {
+    cx: number;
+    bottomY: number;
+    drawW: number;
+    drawH: number;
+    sprite: SpriteAsset;
+  } | null {
+    if (!this.assets) return null;
+    const isTrotting = this.puppy.phase === 'trotting';
+    const sprite = isTrotting ? this.assets.puppyStanding : this.assets.puppySitting;
+    const pScale = getPerspectiveScale(this.puppy.y);
+    const drawH = this.transform.h * PUPPY_BASE_HEIGHT_FRAC * pScale * (isTrotting ? 0.96 : 1.0);
+    const drawW = drawH * sprite.aspect;
+    const pos = this.sceneToCanvas(this.puppy.x, this.puppy.y);
+    return { cx: pos.x, bottomY: pos.y, drawW, drawH, sprite };
+  }
+
+  private hitTestPuppy(px: number, py: number): boolean {
+    const rect = this.getPuppyDrawRect();
+    if (!rect) return false;
+    const padX = rect.drawW * 0.14;
+    const padY = rect.drawH * 0.1;
+    const left = rect.cx - rect.drawW / 2 - padX;
+    const right = rect.cx + rect.drawW / 2 + padX;
+    const top = rect.bottomY - rect.drawH - padY;
+    const bottom = rect.bottomY + padY * 0.5;
+    return px >= left && px <= right && py >= top && py <= bottom;
+  }
+
   private getTuneHandles(): TuneHandle[] {
     const handles: TuneHandle[] = [];
     for (const l of this.tuning.lights) {
@@ -480,10 +530,11 @@ export class WinterDioramaEngine {
         y: c.y,
       });
     }
+    const isPark = SCENES[this.sceneId].hasBridge;
     handles.push(
-      { kind: 'bridge', id: 'bridge_left', subKind: 'left', label: 'Bridge Left', x: this.tuning.bridge.left.x, y: this.tuning.bridge.left.y },
-      { kind: 'bridge', id: 'bridge_peak', subKind: 'peak', label: 'Bridge Peak', x: this.tuning.bridge.peak.x, y: this.tuning.bridge.peak.y },
-      { kind: 'bridge', id: 'bridge_right', subKind: 'right', label: 'Bridge Right', x: this.tuning.bridge.right.x, y: this.tuning.bridge.right.y }
+      { kind: 'bridge', id: 'bridge_left', subKind: 'left', label: isPark ? 'Bridge Left' : 'Path Left', x: this.tuning.bridge.left.x, y: this.tuning.bridge.left.y },
+      { kind: 'bridge', id: 'bridge_peak', subKind: 'peak', label: isPark ? 'Bridge Peak' : 'Path Mid', x: this.tuning.bridge.peak.x, y: this.tuning.bridge.peak.y },
+      { kind: 'bridge', id: 'bridge_right', subKind: 'right', label: isPark ? 'Bridge Right' : 'Path Right', x: this.tuning.bridge.right.x, y: this.tuning.bridge.right.y }
     );
     for (const s of this.tuning.strings) {
       handles.push({
@@ -593,17 +644,19 @@ export class WinterDioramaEngine {
       return;
     }
 
+    const hitPuppy = this.hitTestPuppy(px, py);
     const hit = this.hitTestCreation(px, py);
     const nextId = hit ? hit.id : null;
-    if (nextId !== this.hoverCreationId) {
+    if (nextId !== this.hoverCreationId || hitPuppy !== this.hoverPuppy) {
       this.hoverCreationId = nextId;
-      this.canvas.style.cursor = nextId ? 'pointer' : 'default';
+      this.hoverPuppy = hitPuppy;
+      this.canvas.style.cursor = hitPuppy || nextId ? 'pointer' : 'default';
     }
   };
 
   private handlePointerUp = (): void => {
     if (this.draggingHandle) {
-      saveTuningConfig(this.tuning);
+      saveTuningConfig(this.sceneId, this.tuning);
       this.draggingHandle = null;
       this.canvas.style.cursor = this.tuningMode ? 'grab' : 'default';
     }
@@ -611,6 +664,7 @@ export class WinterDioramaEngine {
 
   private handlePointerLeave = (): void => {
     this.hoverCreationId = null;
+    this.hoverPuppy = false;
     this.canvas.style.cursor = 'default';
   };
 
@@ -640,7 +694,7 @@ export class WinterDioramaEngine {
           color: '255, 200, 110',
           kind: 'lamp',
         });
-        saveTuningConfig(this.tuning);
+        saveTuningConfig(this.sceneId, this.tuning);
         this.selectedHandleKey = `light:${id}:lamp`;
         this.selectedTuneInfo = `Custom Lamp · (${nx.toFixed(3)}, ${ny.toFixed(3)})`;
         this.emitHud(true);
@@ -669,7 +723,7 @@ export class WinterDioramaEngine {
           timer: 20 + Math.random() * 25,
           fadeSpeed: 0.3,
         });
-        saveTuningConfig(this.tuning);
+        saveTuningConfig(this.sceneId, this.tuning);
         this.selectedHandleKey = `light:${id}:window`;
         this.selectedTuneInfo = `Custom Window · (${nx.toFixed(3)}, ${ny.toFixed(3)})`;
         this.emitHud(true);
@@ -685,7 +739,7 @@ export class WinterDioramaEngine {
           y: ny,
           scale: 0.9,
         });
-        saveTuningConfig(this.tuning);
+        saveTuningConfig(this.sceneId, this.tuning);
         this.selectedHandleKey = `chimney:${id}:`;
         this.selectedTuneInfo = `Chimney · (${nx.toFixed(3)}, ${ny.toFixed(3)})`;
         this.emitHud(true);
@@ -714,8 +768,13 @@ export class WinterDioramaEngine {
       this.onFirstInteract?.();
     }
 
-    // 1. Check if the user clicked a finished creation
+    // 1. Check if the user clicked the puppy or a finished creation (depth-sorted)
+    const hitPuppy = this.hitTestPuppy(px, py);
     const hit = this.hitTestCreation(px, py);
+    if (hitPuppy && (!hit || this.puppy.y >= hit.y)) {
+      this.triggerPuppyJoy();
+      return;
+    }
     if (hit) {
       hit.bounceTimer = 0.72;
       hit.glowTimer = 1.15;
@@ -726,7 +785,7 @@ export class WinterDioramaEngine {
 
     // 2. Otherwise drop a gentle snow sparkle flurry & beckon character
     const scenePos = this.canvasToScene(px, py);
-    const clamped = clampToWalkableArea(scenePos.x, scenePos.y);
+    const clamped = clampToWalkableArea(scenePos.x, scenePos.y, this.sceneId);
 
     const fxX = Math.max(0.03, Math.min(0.97, scenePos.x));
     const fxY = Math.max(0.08, Math.min(0.96, scenePos.y));
@@ -749,9 +808,9 @@ export class WinterDioramaEngine {
       ? this.character.activeBuild.type
       : pickNextCreationType(this.creations);
 
-    if (this.creations.length < MAX_PARK_CREATIONS && isSpotClear(spot.x, spot.y, nextType, this.creations, 0.72)) {
+    if (this.creations.length < MAX_PARK_CREATIONS && isSpotClear(spot.x, spot.y, nextType, this.creations, 0.72, this.sceneId)) {
       const standOffset = this.character.x <= spot.x ? -0.044 : 0.044;
-      const stand = clampToWalkableArea(spot.x + standOffset, spot.y + 0.008);
+      const stand = clampToWalkableArea(spot.x + standOffset, spot.y + 0.008, this.sceneId);
       this.character.activeBuild = {
         type: nextType,
         x: spot.x,
@@ -805,6 +864,80 @@ export class WinterDioramaEngine {
     return next;
   }
 
+  public cycleScene(): SceneId {
+    const idx = SCENE_ORDER.indexOf(this.sceneId);
+    const next = SCENE_ORDER[(idx + 1) % SCENE_ORDER.length];
+    return this.setScene(next);
+  }
+
+  public setScene(next: SceneId): SceneId {
+    if (next === this.sceneId) return next;
+
+    this.prevSceneId = this.sceneId;
+    this.prevTuning = this.tuning;
+    this.prevWindowStates = new Map();
+    for (const [k, v] of this.windowStates.entries()) {
+      this.prevWindowStates.set(k, { ...v });
+    }
+    this.prevSmokePuffs = this.smokePuffs.map((p) => ({ ...p }));
+    this.prevBridgeWalker = this.bridgeWalker.active ? { ...this.bridgeWalker } : null;
+    this.sceneFade = 0;
+
+    this.sceneId = next;
+    saveSceneId(next);
+
+    this.tuning = loadTuningConfig(next);
+    this.initWindowStates();
+    this.seedInitialSmoke();
+
+    this.selectedHandleKey = null;
+    this.draggingHandle = null;
+    this.selectedTuneInfo = null;
+
+    this.bridgeWalker.active = false;
+
+    // Gently keep character, walk targets, and puppy inside the new scene's snow meadow
+    const chClamped = clampToWalkableArea(this.character.x, this.character.y, next);
+    this.character.x = chClamped.x;
+    this.character.y = chClamped.y;
+    const chTarget = clampToWalkableArea(this.character.targetX, this.character.targetY, next);
+    this.character.targetX = chTarget.x;
+    this.character.targetY = chTarget.y;
+
+    const pupClamped = clampToWalkableArea(this.puppy.x, this.puppy.y, next);
+    this.puppy.x = pupClamped.x;
+    this.puppy.y = pupClamped.y;
+    const pupTarget = clampToWalkableArea(this.puppy.targetX, this.puppy.targetY, next);
+    this.puppy.targetX = pupTarget.x;
+    this.puppy.targetY = pupTarget.y;
+
+    this.emitHud(true);
+    return next;
+  }
+
+  private triggerPuppyJoy(): void {
+    const p = this.puppy;
+    p.hopTimer = 0.65;
+    p.glowTimer = 1.0;
+    this.spawnSparkleBurst(p.x, p.y - 0.04, 14, true);
+    this.sound.playSparkle();
+
+    // Send the puppy trotting playfully to a fresh spot away from where it currently is
+    let spot = pickWanderSpot(this.sceneId);
+    for (let i = 0; i < 8; i++) {
+      const candidate = pickWanderSpot(this.sceneId);
+      if (Math.hypot(candidate.x - p.x, candidate.y - p.y) > 0.14) {
+        spot = candidate;
+        break;
+      }
+    }
+    p.targetX = spot.x;
+    p.targetY = spot.y;
+    p.facing = spot.x >= p.x ? 1 : -1;
+    p.phase = 'trotting';
+    p.phaseTimer = 0;
+  }
+
   public cycleHolidayLightMode(): HolidayLightMode {
     const order: HolidayLightMode[] = ['auto', 'on', 'off'];
     const next = order[(order.indexOf(this.holidayLightMode) + 1) % order.length];
@@ -849,7 +982,7 @@ export class WinterDioramaEngine {
         this.windowStates.delete(id);
         this.selectedHandleKey = null;
         this.selectedTuneInfo = 'Removed marker';
-        saveTuningConfig(this.tuning);
+        saveTuningConfig(this.sceneId, this.tuning);
         this.emitHud(true);
         return true;
       }
@@ -860,7 +993,7 @@ export class WinterDioramaEngine {
         this.smokePuffs = this.smokePuffs.filter((p) => p.chimneyId !== id);
         this.selectedHandleKey = null;
         this.selectedTuneInfo = 'Removed chimney';
-        saveTuningConfig(this.tuning);
+        saveTuningConfig(this.sceneId, this.tuning);
         this.emitHud(true);
         return true;
       }
@@ -869,7 +1002,7 @@ export class WinterDioramaEngine {
   }
 
   public resetTuning(): void {
-    this.tuning = resetTuningConfig();
+    this.tuning = resetTuningConfig(this.sceneId);
     this.initWindowStates();
     this.seedInitialSmoke();
     this.selectedHandleKey = null;
@@ -879,6 +1012,12 @@ export class WinterDioramaEngine {
 
   public getTuningJson(): string {
     return JSON.stringify(this.tuning, null, 2);
+  }
+
+  private getWalkerScale(sceneId: SceneId): number {
+    if (sceneId === 'mountains') return 0.032;
+    if (sceneId === 'village') return 0.034;
+    return 0.044;
   }
 
   public previewBridgeWalker(): void {
@@ -1002,6 +1141,18 @@ export class WinterDioramaEngine {
   private update(dt: number): void {
     this.totalTime += dt;
 
+    // 0. Smooth background crossfade transition
+    if (this.sceneFade < 1.0) {
+      this.sceneFade = Math.min(1.0, this.sceneFade + dt / 0.85);
+      if (this.sceneFade >= 1.0) {
+        this.prevSceneId = null;
+        this.prevTuning = null;
+        this.prevWindowStates.clear();
+        this.prevSmokePuffs = [];
+        this.prevBridgeWalker = null;
+      }
+    }
+
     // 1. Update Blizzard Reset sequence
     if (this.blizzard.active) {
       this.blizzard.elapsed += dt;
@@ -1012,8 +1163,8 @@ export class WinterDioramaEngine {
         this.footprints = [];
         this.sparkles = [];
         this.beckonRipples = [];
-        this.character = createInitialCharacter();
-        // Start fresh at 0% progress so the user watches the first new build emerge right after the storm
+        this.character = createInitialCharacter(this.sceneId);
+        // Note: Puppy stays visible and cozy across all snowstorm resets!
         if (this.character.activeBuild) {
           this.character.activeBuild.progress = 0.0;
           this.character.phase = 'idle';
@@ -1064,9 +1215,12 @@ export class WinterDioramaEngine {
       }
     }
 
-    // 4. Update character state machine (pauses lightly during peak blizzard)
+    // 4. Update character & autonomous puppy state machines (pause lightly during peak blizzard)
     if (!this.blizzard.active || storm < 0.45) {
       this.updateCharacter(dt);
+      this.updatePuppy(dt, false);
+    } else {
+      this.updatePuppy(dt, true);
     }
 
     // 5. Update fading footprints
@@ -1213,7 +1367,32 @@ export class WinterDioramaEngine {
       }
     }
 
-    // 12. Rare background events (every 1-3 minutes)
+    if (this.prevSmokePuffs.length > 0) {
+      for (let i = this.prevSmokePuffs.length - 1; i >= 0; i--) {
+        const p = this.prevSmokePuffs[i];
+        p.age += dt;
+        const life = p.age / p.maxAge;
+        const wobble = Math.sin(this.totalTime * 0.8 + p.wobblePhase) * p.wobbleAmp * motionScale;
+        p.x += (p.vx + wobble + smokeWindBoost) * dt;
+        p.y += p.vy * dt;
+        p.radius += (p.maxRadius - p.radius) * Math.min(1, dt * 0.42);
+        const fadeIn = Math.min(1, life / 0.16);
+        const fadeOut = Math.max(0, 1 - Math.max(0, life - 0.25) / 0.75);
+        p.alpha = fadeIn * fadeOut * 0.17 * (1 - storm * 0.45);
+        if (p.age >= p.maxAge) {
+          this.prevSmokePuffs.splice(i, 1);
+        }
+      }
+    }
+    if (this.prevBridgeWalker && this.prevBridgeWalker.active) {
+      this.prevBridgeWalker.progress += this.prevBridgeWalker.speed * dt;
+      this.prevBridgeWalker.stepPhase += dt * 7.8;
+      if (this.prevBridgeWalker.progress >= 1) {
+        this.prevBridgeWalker.active = false;
+      }
+    }
+
+    // 12. Rare background events (every 1-3 minutes) — birds or distant strolling silhouette in all 3 scenes
     if (!this.bridgeWalker.active && !this.birdFlock.active && !this.blizzard.active) {
       this.rareEventTimer -= dt;
       if (this.rareEventTimer <= 0) {
@@ -1363,7 +1542,7 @@ export class WinterDioramaEngine {
         // If we already queued a fresh build (e.g. after blizzard reset), head right there
         if (ch.activeBuild) {
           const standOffset = Math.random() > 0.5 ? -0.044 : 0.044;
-          const stand = clampToWalkableArea(ch.activeBuild.x + standOffset, ch.activeBuild.y + 0.008);
+          const stand = clampToWalkableArea(ch.activeBuild.x + standOffset, ch.activeBuild.y + 0.008, this.sceneId);
           ch.targetX = stand.x;
           ch.targetY = stand.y;
           ch.facing = stand.x >= ch.x ? 1 : -1;
@@ -1373,10 +1552,10 @@ export class WinterDioramaEngine {
         }
 
         const nextType = pickNextCreationType(this.creations);
-        const spot = pickClearBuildSpot(this.creations, nextType);
+        const spot = pickClearBuildSpot(this.creations, nextType, this.sceneId);
         if (spot) {
           const standOffset = Math.random() > 0.5 ? -0.044 : 0.044;
-          const stand = clampToWalkableArea(spot.x + standOffset, spot.y + 0.008);
+          const stand = clampToWalkableArea(spot.x + standOffset, spot.y + 0.008, this.sceneId);
           ch.activeBuild = {
             type: nextType,
             x: spot.x,
@@ -1396,13 +1575,116 @@ export class WinterDioramaEngine {
       }
 
       // Park is cozy and full — wander between creations peacefully
-      const wander = pickWanderSpot();
+      const wander = pickWanderSpot(this.sceneId);
       ch.activeBuild = null;
       ch.targetX = wander.x;
       ch.targetY = wander.y;
       ch.facing = wander.x >= ch.x ? 1 : -1;
       ch.phase = 'walking';
       this.emitHud(true);
+    }
+  }
+
+  private updatePuppy(dt: number, shelterInStorm: boolean): void {
+    const p = this.puppy;
+    if (p.hopTimer > 0) p.hopTimer = Math.max(0, p.hopTimer - dt);
+    if (p.glowTimer > 0) p.glowTimer = Math.max(0, p.glowTimer - dt);
+
+    if (shelterInStorm) {
+      p.phase = 'sitting';
+      p.trotCycle = 0;
+      return;
+    }
+
+    if (p.phase === 'trotting') {
+      const dx = p.targetX - p.x;
+      const dy = p.targetY - p.y;
+      const dist = Math.hypot(dx, dy);
+      const step = PUPPY_TROT_SPEED * dt;
+
+      if (dist <= step || dist < 0.002) {
+        p.x = p.targetX;
+        p.y = p.targetY;
+        p.trotCycle = 0;
+        p.phaseTimer = 0;
+
+        if (this.character.phase === 'building' && this.character.activeBuild) {
+          p.facing = this.character.activeBuild.x >= p.x ? 1 : -1;
+          p.phase = 'watching';
+          p.phaseDuration = 5.5 + Math.random() * 4.5;
+        } else {
+          p.facing = Math.random() > 0.35 ? (this.character.x >= p.x ? 1 : -1) : p.facing;
+          p.phase = 'sitting';
+          p.phaseDuration = 4.2 + Math.random() * 4.5;
+        }
+      } else {
+        const vx = (dx / dist) * step;
+        const vy = (dy / dist) * step * 0.72;
+        p.x += vx;
+        p.y += vy;
+        p.facing = dx >= -0.001 ? 1 : -1;
+        p.trotCycle += dt * 15;
+
+        // Drop faint tiny paw prints in the snow
+        p.lastStepDist += Math.hypot(vx, vy);
+        if (p.lastStepDist >= 0.015) {
+          p.lastStepDist = 0;
+          p.stepSide = p.stepSide === 1 ? -1 : 1;
+          const angle = Math.atan2(vy, vx);
+          const perpX = -Math.sin(angle) * 0.003 * p.stepSide;
+          const perpY = Math.cos(angle) * 0.002 * p.stepSide;
+          this.footprints.push({
+            x: p.x + perpX,
+            y: p.y + perpY,
+            angle,
+            side: p.stepSide,
+            alpha: 0.58,
+            age: 0,
+            maxAge: 11.5,
+            kind: 'paw',
+          });
+          if (this.footprints.length > 96) {
+            this.footprints.shift();
+          }
+        }
+      }
+      return;
+    }
+
+    // Sitting or watching the little girl build
+    if (p.phase === 'watching') {
+      p.facing = this.character.x >= p.x ? 1 : -1;
+    }
+
+    p.phaseTimer += dt;
+    if (p.phaseTimer >= p.phaseDuration) {
+      p.phaseTimer = 0;
+
+      // If the girl is busy building and the puppy isn't already nearby, trot over to watch her
+      const ab = this.character.activeBuild;
+      if (this.character.phase === 'building' && ab) {
+        const distToBuild = Math.hypot(p.x - ab.x, p.y - ab.y);
+        if (distToBuild > 0.16) {
+          const side = p.x >= ab.x ? 1 : -1;
+          const watchSpot = clampToWalkableArea(
+            ab.x + side * (0.095 + Math.random() * 0.035),
+            ab.y + 0.014 + Math.random() * 0.016,
+            this.sceneId
+          );
+          p.targetX = watchSpot.x;
+          p.targetY = watchSpot.y;
+          p.facing = watchSpot.x >= p.x ? 1 : -1;
+          p.phase = 'trotting';
+          return;
+        }
+      }
+
+      // Otherwise trot playfully around the open snow meadow
+      const spot = pickWanderSpot(this.sceneId);
+      p.targetX = spot.x;
+      p.targetY = spot.y;
+      p.facing = spot.x >= p.x ? 1 : -1;
+      p.phase = 'trotting';
     }
   }
 
@@ -1440,7 +1722,7 @@ export class WinterDioramaEngine {
     const roundedProgress = Math.round(rawProgress * 50) / 50;
     const statusText = this.getStatusText();
     const lightsVisible = this.holidayAlpha > 0.08;
-    const key = `${statusText}|${this.creations.length}|${isBuilding}|${roundedProgress}|${this.blizzard.active}|${this.sound.isEnabled()}|${!!this.assets}|${this.holidayLightMode}|${lightsVisible}|${this.tuningMode}|${this.selectedTuneInfo || ''}`;
+    const key = `${statusText}|${this.creations.length}|${isBuilding}|${roundedProgress}|${this.blizzard.active}|${this.sound.isEnabled()}|${!!this.assets}|${this.holidayLightMode}|${lightsVisible}|${this.tuningMode}|${this.selectedTuneInfo || ''}|${this.sceneId}`;
     if (!force && key === this.lastHudKey) return;
     this.lastHudKey = key;
 
@@ -1457,6 +1739,8 @@ export class WinterDioramaEngine {
       holidayLightsVisible: lightsVisible,
       tuningMode: this.tuningMode,
       selectedTuneInfo: this.selectedTuneInfo,
+      sceneId: this.sceneId,
+      sceneLabel: SCENES[this.sceneId].label,
     });
   }
 
@@ -1476,19 +1760,82 @@ export class WinterDioramaEngine {
 
     const storm = this.getBlizzardIntensity();
     const toCanvas = (nx: number, ny: number) => this.sceneToCanvas(nx, ny);
+    const fadeEased = smoothstep(0, 1, this.sceneFade);
+    const crossfading = this.prevSceneId !== null && fadeEased < 0.999;
 
-    // 1. Background snowy park scene (cover 16:9)
-    ctx.drawImage(
-      this.assets.background,
-      this.transform.x,
-      this.transform.y,
-      this.transform.w,
-      this.transform.h
-    );
+    // 1. Background scene (with gentle crossfade when switching backdrops)
+    if (crossfading && this.prevSceneId) {
+      const prevAlpha = 1 - fadeEased;
+      ctx.drawImage(
+        this.assets.backgrounds[this.prevSceneId],
+        this.transform.x,
+        this.transform.y,
+        this.transform.w,
+        this.transform.h
+      );
+      if (this.prevTuning) {
+        drawChimneySmoke(ctx, this.prevSmokePuffs, toCanvas, this.transform.w, prevAlpha);
+        drawAmbientLightHalos(
+          ctx,
+          this.prevTuning,
+          this.prevWindowStates,
+          toCanvas,
+          this.transform.w,
+          this.totalTime,
+          storm,
+          this.holidayAlpha,
+          this.reducedMotion,
+          SCENES[this.prevSceneId].hasBridge,
+          prevAlpha
+        );
+        if (this.prevBridgeWalker) {
+          drawBridgeWalker(
+            ctx,
+            this.prevBridgeWalker,
+            this.prevTuning.bridge,
+            toCanvas,
+            this.transform.h,
+            storm,
+            this.getWalkerScale(this.prevSceneId),
+            prevAlpha
+          );
+        }
+        drawHolidayLightStrings(
+          ctx,
+          this.prevTuning.strings,
+          toCanvas,
+          this.transform.w,
+          this.totalTime,
+          this.holidayAlpha,
+          storm,
+          this.reducedMotion,
+          prevAlpha
+        );
+      }
+
+      ctx.save();
+      ctx.globalAlpha = fadeEased;
+      ctx.drawImage(
+        this.assets.backgrounds[this.sceneId],
+        this.transform.x,
+        this.transform.y,
+        this.transform.w,
+        this.transform.h
+      );
+      ctx.restore();
+    } else {
+      ctx.drawImage(
+        this.assets.backgrounds[this.sceneId],
+        this.transform.x,
+        this.transform.y,
+        this.transform.w,
+        this.transform.h
+      );
+    }
 
     // 2. Distant twilight sky birds & wispy chimney smoke
     drawSkyBirds(ctx, this.birdFlock, toCanvas, this.transform.w, this.totalTime, storm);
-    drawChimneySmoke(ctx, this.smokePuffs, toCanvas, this.transform.w);
+    drawChimneySmoke(ctx, this.smokePuffs, toCanvas, this.transform.w, fadeEased);
 
     // 3. Soft pulsing ambient halos on lamps, windows (with gentle fade on/off), & pond shimmers
     drawAmbientLightHalos(
@@ -1500,13 +1847,24 @@ export class WinterDioramaEngine {
       this.totalTime,
       storm,
       this.holidayAlpha,
-      this.reducedMotion
+      this.reducedMotion,
+      SCENES[this.sceneId].hasBridge,
+      fadeEased
     );
 
-    // 4. Tiny silhouetted figure occasionally strolling across the stone arch bridge
-    drawBridgeWalker(ctx, this.bridgeWalker, this.tuning.bridge, toCanvas, this.transform.h, storm);
+    // 4. Tiny silhouetted figure occasionally strolling across the bridge or distant snowy path
+    drawBridgeWalker(
+      ctx,
+      this.bridgeWalker,
+      this.tuning.bridge,
+      toCanvas,
+      this.transform.h,
+      storm,
+      this.getWalkerScale(this.sceneId),
+      fadeEased
+    );
 
-    // 5. Traditional curved Christmas light strings along bridge, eaves & tree boughs
+    // 5. Traditional curved Christmas light strings along bridge, eaves, railings & tree boughs
     drawHolidayLightStrings(
       ctx,
       this.tuning.strings,
@@ -1515,16 +1873,17 @@ export class WinterDioramaEngine {
       this.totalTime,
       this.holidayAlpha,
       storm,
-      this.reducedMotion
+      this.reducedMotion,
+      fadeEased
     );
 
-    // 6. Fading footprints in the snow
+    // 6. Fading footprints & paw prints in the snow
     this.renderFootprints(ctx);
 
     // 7. Gentle click beckon rings in the snow
     this.renderBeckonRipples(ctx);
 
-    // 8. Y-sorted creations, active build progress sculpture, and character
+    // 8. Y-sorted creations, active build progress sculpture, character, and puppy
     this.renderEntities(ctx);
 
     // 9. Sparkles & snow dust puffs
@@ -1535,7 +1894,14 @@ export class WinterDioramaEngine {
 
     // 11. Placement Tuning coordinate markers when enabled
     if (this.tuningMode) {
-      drawTuningOverlay(ctx, this.getTuneHandles(), this.tuning, this.selectedHandleKey, toCanvas);
+      drawTuningOverlay(
+        ctx,
+        this.getTuneHandles(),
+        this.tuning,
+        this.selectedHandleKey,
+        toCanvas,
+        true
+      );
     }
 
     // 12. Dramatic 4-second blizzard overlay when active
@@ -1551,16 +1917,30 @@ export class WinterDioramaEngine {
     for (const fp of this.footprints) {
       const pos = this.sceneToCanvas(fp.x, fp.y);
       const pScale = getPerspectiveScale(fp.y);
-      const rx = 5.5 * pScale * (this.transform.w / 1344);
-      const ry = 2.6 * pScale * (this.transform.w / 1344);
+      const scaleRef = pScale * (this.transform.w / 1344);
 
       ctx.save();
       ctx.translate(pos.x, pos.y);
       ctx.rotate(fp.angle);
-      ctx.fillStyle = `rgba(116, 138, 174, ${(fp.alpha * 0.36).toFixed(3)})`;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, Math.max(1.8, rx), Math.max(0.9, ry), 0, 0, Math.PI * 2);
-      ctx.fill();
+
+      if (fp.kind === 'paw') {
+        const r = Math.max(1.2, 2.3 * scaleRef);
+        ctx.fillStyle = `rgba(116, 138, 174, ${(fp.alpha * 0.34).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.ellipse(-r * 0.3, 0, r * 0.9, r * 0.65, 0, 0, Math.PI * 2);
+        ctx.ellipse(r * 0.85, -r * 0.55, r * 0.42, r * 0.36, 0, 0, Math.PI * 2);
+        ctx.ellipse(r * 1.0, 0, r * 0.42, r * 0.36, 0, 0, Math.PI * 2);
+        ctx.ellipse(r * 0.85, r * 0.55, r * 0.42, r * 0.36, 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        const rx = 5.5 * scaleRef;
+        const ry = 2.6 * scaleRef;
+        ctx.fillStyle = `rgba(116, 138, 174, ${(fp.alpha * 0.36).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, Math.max(1.8, rx), Math.max(0.9, ry), 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
       ctx.restore();
     }
     ctx.restore();
@@ -1608,6 +1988,12 @@ export class WinterDioramaEngine {
     items.push({
       y: this.character.y,
       draw: (cctx) => this.drawCharacter(cctx),
+    });
+
+    // Autonomous Puppy companion
+    items.push({
+      y: this.puppy.y,
+      draw: (cctx) => this.drawPuppy(cctx),
     });
 
     items.sort((a, b) => a.y - b.y);
@@ -1797,6 +2183,65 @@ export class WinterDioramaEngine {
     ctx.rotate(tilt);
     if (ch.facing === -1) {
       ctx.scale(-1, 1);
+    }
+    ctx.drawImage(sprite.canvas, -drawW / 2, -drawH, drawW, drawH);
+    ctx.restore();
+  }
+
+  private drawPuppy(ctx: CanvasRenderingContext2D): void {
+    const rect = this.getPuppyDrawRect();
+    if (!rect) return;
+    const { cx, bottomY, drawW, drawH, sprite } = rect;
+    const p = this.puppy;
+    const isTrotting = p.phase === 'trotting';
+
+    // Soft grounded contact shadow
+    this.drawContactShadow(ctx, cx, bottomY - drawH * 0.03, drawW * (isTrotting ? 0.78 : 0.72), 0.28);
+
+    // Warm playful glow aura when clicked
+    if (p.glowTimer > 0) {
+      const gAlpha = Math.min(1, p.glowTimer) * 0.44;
+      const gr = Math.max(drawW, drawH) * 0.85;
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      const grad = ctx.createRadialGradient(cx, bottomY - drawH * 0.45, 0, cx, bottomY - drawH * 0.45, gr);
+      grad.addColorStop(0, `rgba(255, 224, 150, ${gAlpha.toFixed(3)})`);
+      grad.addColorStop(1, 'rgba(255, 200, 110, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(cx, bottomY - drawH * 0.45, gr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    let hopY = 0;
+    let tilt = 0;
+    const motionScale = this.reducedMotion ? 0.3 : 1.0;
+
+    if (isTrotting) {
+      hopY = -Math.abs(Math.sin(p.trotCycle)) * drawH * 0.1 * motionScale;
+      tilt = Math.sin(p.trotCycle) * 0.065 * motionScale;
+    } else {
+      // Gentle cozy sitting breathing & occasional happy wiggle
+      hopY = Math.sin(this.totalTime * 2.5 + 1.2) * drawH * 0.015 * motionScale;
+      tilt = Math.sin(this.totalTime * 1.9 + 0.6) * 0.022 * motionScale;
+    }
+
+    // Extra joyful hop on click
+    if (p.hopTimer > 0) {
+      const t = 1 - p.hopTimer / 0.65;
+      hopY -= Math.sin(t * Math.PI) * Math.exp(-t * 1.6) * drawH * 0.28;
+      tilt += Math.sin(t * Math.PI * 2) * 0.08;
+    }
+
+    ctx.save();
+    ctx.translate(cx, bottomY + hopY);
+    ctx.rotate(tilt);
+    if (p.facing === -1) {
+      ctx.scale(-1, 1);
+    }
+    if (this.hoverPuppy) {
+      ctx.filter = 'brightness(1.07)';
     }
     ctx.drawImage(sprite.canvas, -drawW / 2, -drawH, drawW, drawH);
     ctx.restore();

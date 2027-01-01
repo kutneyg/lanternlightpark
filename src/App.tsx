@@ -5,6 +5,7 @@ import {
   Check,
   Copy,
   Crosshair,
+  MountainSnow,
   Music,
   RotateCcw,
   Snowflake,
@@ -30,6 +31,8 @@ const INITIAL_HUD: HudSnapshot = {
   holidayLightsVisible: true,
   tuningMode: false,
   selectedTuneInfo: null,
+  sceneId: 'park',
+  sceneLabel: 'Lanternlight Park',
 };
 
 const TUNE_TOOLS: Array<{ id: TuneTool; label: string }> = [
@@ -91,6 +94,10 @@ export default function App() {
 
   const handleCycleHolidayLights = () => {
     engineRef.current?.cycleHolidayLightMode();
+  };
+
+  const handleCycleScene = () => {
+    engineRef.current?.cycleScene();
   };
 
   const handleToggleTuning = () => {
@@ -186,6 +193,16 @@ export default function App() {
         <div className="hud-enter absolute right-[max(1rem,env(safe-area-inset-right))] top-[max(1rem,env(safe-area-inset-top))] z-10 flex items-center gap-2 sm:right-[max(1.25rem,env(safe-area-inset-right))] sm:top-[max(1.25rem,env(safe-area-inset-top))]">
           <button
             type="button"
+            onClick={handleCycleScene}
+            aria-label={`Switch scene (current: ${hud.sceneLabel})`}
+            title={`Scene: ${hud.sceneLabel} (click to switch)`}
+            className="flex h-10 w-10 items-center justify-center rounded-full border border-[#fff0d2]/15 bg-[#101828]/65 text-[#f8f4ec]/90 shadow-[0_8px_28px_rgba(4,8,18,0.34)] backdrop-blur-md transition duration-150 hover:border-[#f5d89e]/35 hover:bg-[#1a243a]/80 hover:text-[#fff5dc] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f5d89e]/70 active:scale-95"
+          >
+            <MountainSnow className="h-4 w-4 text-[#cfe4ff]" aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
             onClick={handleCycleHolidayLights}
             aria-label={holidayTitle}
             title={`${holidayTitle} (click to cycle Auto / On / Off)`}
@@ -248,8 +265,8 @@ export default function App() {
       {hud.isLoaded && hud.tuningMode && (
         <div className="hud-enter absolute bottom-[max(1rem,env(safe-area-inset-bottom))] left-[max(1rem,env(safe-area-inset-left))] z-20 max-w-[min(430px,calc(100vw-10.5rem))] rounded-2xl border border-[#fff0d2]/18 bg-[#0f1726]/82 p-3.5 text-[#f8f4ec] shadow-[0_12px_36px_rgba(4,8,18,0.5)] backdrop-blur-md sm:bottom-[max(1.25rem,env(safe-area-inset-bottom))] sm:left-[max(1.25rem,env(safe-area-inset-left))]">
           <div className="mb-2.5 flex items-center justify-between gap-4">
-            <span className="text-xs font-semibold tracking-[0.01em] text-[#f8f4ec]">
-              Light Coordinates
+            <span className="truncate text-xs font-semibold tracking-[0.01em] text-[#f8f4ec]">
+              Light Coordinates · <span className="font-normal text-[#f5d89e]/90">{hud.sceneLabel}</span>
             </span>
             <button
               type="button"

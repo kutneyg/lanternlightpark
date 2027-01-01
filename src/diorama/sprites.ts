@@ -1,16 +1,21 @@
 import {
-  BACKGROUND_ASSET,
   CHARACTER_IDLE_ASSET,
   CHARACTER_ROLL_ASSET,
   CREATION_META,
   CREATION_TYPES,
+  PUPPY_SITTING_ASSET,
+  PUPPY_STANDING_ASSET,
+  SCENE_ORDER,
+  SCENES,
 } from './sceneConfig';
-import { CreationType, SpriteAsset } from './types';
+import { CreationType, SceneId, SpriteAsset } from './types';
 
 export interface LoadedAssets {
-  background: HTMLImageElement;
+  backgrounds: Record<SceneId, HTMLImageElement>;
   charIdle: SpriteAsset;
   charRoll: SpriteAsset;
+  puppyStanding: SpriteAsset;
+  puppySitting: SpriteAsset;
   creations: Record<CreationType, SpriteAsset>;
 }
 
@@ -33,7 +38,6 @@ function trimAndCacheSprite(img: HTMLImageElement, maxDim = 640): SpriteAsset {
   const srcW = img.naturalWidth || img.width;
   const srcH = img.naturalHeight || img.height;
 
-  // Scan alpha on a fast downscaled scratch canvas
   const scanScale = Math.min(1, 256 / Math.max(srcW, srcH));
   const scanW = Math.max(1, Math.round(srcW * scanScale));
   const scanH = Math.max(1, Math.round(srcH * scanScale));
@@ -105,22 +109,39 @@ function trimAndCacheSprite(img: HTMLImageElement, maxDim = 640): SpriteAsset {
 }
 
 export async function loadAllDioramaAssets(): Promise<LoadedAssets> {
-  const [background, idleImg, rollImg, ...creationImgs] = await Promise.all([
-    loadImage(BACKGROUND_ASSET),
+  const [
+    bgImgs,
+    idleImg,
+    rollImg,
+    puppyStandingImg,
+    puppySittingImg,
+    ...creationImgs
+  ] = await Promise.all([
+    Promise.all(SCENE_ORDER.map((id) => loadImage(SCENES[id].assetPath))),
     loadImage(CHARACTER_IDLE_ASSET),
     loadImage(CHARACTER_ROLL_ASSET),
+    loadImage(PUPPY_STANDING_ASSET),
+    loadImage(PUPPY_SITTING_ASSET),
     ...CREATION_TYPES.map((t) => loadImage(CREATION_META[t].assetPath)),
   ]);
 
+  const backgrounds = {} as Record<SceneId, HTMLImageElement>;
+  SCENE_ORDER.forEach((id, idx) => {
+    backgrounds[id] = bgImgs[idx];
+  });
+
   const creations = {} as Record<CreationType, SpriteAsset>;
   CREATION_TYPES.forEach((t, idx) => {
-    creations[t] = trimAndCacheSprite(creationImgs[idx], 640);
+    // Allow slightly sharper cache for the grand snow castle
+    creations[t] = trimAndCacheSprite(creationImgs[idx], t === 'snowcastle' ? 768 : 640);
   });
 
   return {
-    background,
+    backgrounds,
     charIdle: trimAndCacheSprite(idleImg, 512),
     charRoll: trimAndCacheSprite(rollImg, 560),
+    puppyStanding: trimAndCacheSprite(puppyStandingImg, 440),
+    puppySitting: trimAndCacheSprite(puppySittingImg, 440),
     creations,
   };
 }

@@ -1,4 +1,12 @@
-export type CreationType = 'snowman' | 'fort' | 'igloo' | 'ducks';
+export type CreationType =
+  | 'snowman'
+  | 'fort'
+  | 'igloo'
+  | 'ducks'
+  | 'snowpuppy'
+  | 'snowcastle';
+
+export type SceneId = 'park' | 'mountains' | 'village';
 
 export type CharacterPhase =
   | 'idle'
@@ -6,6 +14,34 @@ export type CharacterPhase =
   | 'building'
   | 'admiring'
   | 'investigating';
+
+export type PuppyPhase = 'trotting' | 'sitting' | 'watching';
+
+export interface SceneDefinition {
+  id: SceneId;
+  label: string;
+  assetPath: string;
+  walkablePolygon: Vec2[];
+  obstacles: Array<{ x: number; y: number; rx: number; ry: number }>;
+  hasBridge: boolean;
+  defaultFocusSpot: Vec2;
+}
+
+export interface PuppyState {
+  phase: PuppyPhase;
+  x: number;
+  y: number;
+  targetX: number;
+  targetY: number;
+  facing: 1 | -1; // 1 = facing right (native sprite), -1 = facing left
+  trotCycle: number;
+  phaseTimer: number;
+  phaseDuration: number;
+  hopTimer: number;
+  glowTimer: number;
+  lastStepDist: number;
+  stepSide: 1 | -1;
+}
 
 export interface Vec2 {
   x: number;
@@ -59,6 +95,7 @@ export interface Footprint {
   alpha: number;
   age: number;
   maxAge: number;
+  kind?: 'boot' | 'paw';
 }
 
 export interface SnowParticle {
@@ -141,6 +178,8 @@ export interface BackgroundTuningConfig {
   strings: HolidayLightString[];
   bridge: BridgePath;
 }
+
+export type PerSceneTuningMap = Record<SceneId, BackgroundTuningConfig>;
 
 export type HolidayLightMode = 'auto' | 'on' | 'off';
 
@@ -261,4 +300,6 @@ export interface HudSnapshot {
   holidayLightsVisible: boolean;
   tuningMode: boolean;
   selectedTuneInfo: string | null;
+  sceneId: SceneId;
+  sceneLabel: string;
 }
