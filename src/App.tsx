@@ -132,7 +132,7 @@ export default function App() {
       : 'Holiday lights: Off';
 
   return (
-    <main className="relative h-screen w-screen overflow-hidden bg-[#141c2c]">
+    <main className="fixed inset-0 h-dvh w-full overflow-hidden bg-[#141c2c]">
       {/* Full-bleed interactive winter diorama canvas */}
       <canvas
         ref={canvasRef}
@@ -155,7 +155,7 @@ export default function App() {
 
       {/* Top-left cozy corner HUD pill */}
       {hud.isLoaded && (
-        <div className="hud-enter pointer-events-none absolute left-4 top-4 z-10 max-w-[calc(100vw-15rem)] sm:left-5 sm:top-5">
+        <div className="hud-enter pointer-events-none absolute left-[max(1rem,env(safe-area-inset-left))] top-[max(1rem,env(safe-area-inset-top))] z-10 max-w-[calc(100vw-15rem)] sm:left-[max(1.25rem,env(safe-area-inset-left))] sm:top-[max(1.25rem,env(safe-area-inset-top))]">
           <div className="inline-flex flex-col gap-1.5 rounded-2xl border border-[#fff0d2]/15 bg-[#101828]/65 px-4 py-2.5 shadow-[0_8px_28px_rgba(4,8,18,0.36)] backdrop-blur-md">
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[13px] leading-tight text-[#f8f4ec]">
               <span className="font-medium tracking-[0.01em] whitespace-nowrap">
@@ -183,7 +183,7 @@ export default function App() {
 
       {/* Top-right minimal corner controls */}
       {hud.isLoaded && (
-        <div className="hud-enter absolute right-4 top-4 z-10 flex items-center gap-2 sm:right-5 sm:top-5">
+        <div className="hud-enter absolute right-[max(1rem,env(safe-area-inset-right))] top-[max(1rem,env(safe-area-inset-top))] z-10 flex items-center gap-2 sm:right-[max(1.25rem,env(safe-area-inset-right))] sm:top-[max(1.25rem,env(safe-area-inset-top))]">
           <button
             type="button"
             onClick={handleCycleHolidayLights}
@@ -246,7 +246,7 @@ export default function App() {
 
       {/* Placement Tuning Helper Panel (only visible when Toggle Light Coordinates is active) */}
       {hud.isLoaded && hud.tuningMode && (
-        <div className="hud-enter absolute bottom-4 left-4 z-20 max-w-[min(430px,calc(100vw-5.5rem))] rounded-2xl border border-[#fff0d2]/18 bg-[#0f1726]/82 p-3.5 text-[#f8f4ec] shadow-[0_12px_36px_rgba(4,8,18,0.5)] backdrop-blur-md sm:bottom-5 sm:left-5">
+        <div className="hud-enter absolute bottom-[max(1rem,env(safe-area-inset-bottom))] left-[max(1rem,env(safe-area-inset-left))] z-20 max-w-[min(430px,calc(100vw-10.5rem))] rounded-2xl border border-[#fff0d2]/18 bg-[#0f1726]/82 p-3.5 text-[#f8f4ec] shadow-[0_12px_36px_rgba(4,8,18,0.5)] backdrop-blur-md sm:bottom-[max(1.25rem,env(safe-area-inset-bottom))] sm:left-[max(1.25rem,env(safe-area-inset-left))]">
           <div className="mb-2.5 flex items-center justify-between gap-4">
             <span className="text-xs font-semibold tracking-[0.01em] text-[#f8f4ec]">
               Light Coordinates
@@ -347,7 +347,7 @@ export default function App() {
         data-music-control="true"
         onMouseEnter={() => setSliderHovered(true)}
         onMouseLeave={() => setSliderHovered(false)}
-        className="hud-enter absolute bottom-4 right-4 z-20 flex items-center sm:bottom-5 sm:right-5"
+        className="hud-enter absolute bottom-[max(1rem,env(safe-area-inset-bottom))] right-[max(1rem,env(safe-area-inset-right))] z-20 flex items-center sm:bottom-[max(1.25rem,env(safe-area-inset-bottom))] sm:right-[max(1.25rem,env(safe-area-inset-right))]"
       >
         <div className="flex h-10 items-center rounded-full border border-[#fff0d2]/18 bg-[#101828]/72 shadow-[0_8px_28px_rgba(4,8,18,0.4)] backdrop-blur-md transition-colors duration-150 hover:border-[#f5d89e]/40">
           <div
@@ -403,7 +403,7 @@ export default function App() {
       {/* Whisper-quiet bottom interaction hint (fades away after first click or while tuning) */}
       {hud.isLoaded && !hud.tuningMode && (
         <div
-          className={`pointer-events-none absolute inset-x-0 bottom-0 z-10 flex items-end justify-between bg-gradient-to-t from-[#0d1424]/45 via-[#0d1424]/10 to-transparent px-5 pb-4 pt-10 transition-opacity duration-700 ${
+          className={`pointer-events-none absolute inset-x-0 bottom-0 z-10 flex items-end justify-between bg-gradient-to-t from-[#0d1424]/45 via-[#0d1424]/10 to-transparent px-[max(1.25rem,env(safe-area-inset-left))] pb-[max(1rem,env(safe-area-inset-bottom))] pt-10 transition-opacity duration-700 ${
             hintVisible ? 'opacity-100' : 'opacity-0'
           }`}
         >

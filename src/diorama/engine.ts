@@ -295,14 +295,23 @@ export class WinterDioramaEngine {
     };
   }
 
+  private resizeObserver: ResizeObserver | null = null;
+
   private attachEvents(): void {
     window.addEventListener('resize', this.handleResize);
+    window.addEventListener('orientationchange', this.handleOrientationChange);
+    window.visualViewport?.addEventListener('resize', this.handleResize);
     window.addEventListener('beforeunload', this.handleBeforeUnload);
     document.addEventListener('visibilitychange', this.handleVisibilityChange);
     this.canvas.addEventListener('pointerdown', this.handlePointerDown);
     this.canvas.addEventListener('pointermove', this.handlePointerMove);
     window.addEventListener('pointerup', this.handlePointerUp);
     this.canvas.addEventListener('pointerleave', this.handlePointerLeave);
+
+    if (typeof ResizeObserver !== 'undefined' && this.canvas.parentElement) {
+      this.resizeObserver = new ResizeObserver(() => this.handleResize());
+      this.resizeObserver.observe(this.canvas.parentElement);
+    }
   }
 
   public destroy(): void {
@@ -310,7 +319,11 @@ export class WinterDioramaEngine {
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
     }
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
     window.removeEventListener('resize', this.handleResize);
+    window.removeEventListener('orientationchange', this.handleOrientationChange);
+    window.visualViewport?.removeEventListener('resize', this.handleResize);
     window.removeEventListener('beforeunload', this.handleBeforeUnload);
     document.removeEventListener('visibilitychange', this.handleVisibilityChange);
     this.canvas.removeEventListener('pointerdown', this.handlePointerDown);
@@ -322,6 +335,13 @@ export class WinterDioramaEngine {
     }
     saveDioramaState(this.creations, this.character);
   }
+
+  private handleOrientationChange = (): void => {
+    this.handleResize();
+    // Tablet browsers often settle visualViewport dimensions a tick after rotation
+    window.setTimeout(() => this.handleResize(), 120);
+    window.setTimeout(() => this.handleResize(), 320);
+  };
 
   private handleBeforeUnload = (): void => {
     saveDioramaState(this.creations, this.character);
@@ -354,11 +374,12 @@ export class WinterDioramaEngine {
 
   private handleResize = (): void => {
     const parent = this.canvas.parentElement;
-    const w = parent ? parent.clientWidth : window.innerWidth;
-    const h = parent ? parent.clientHeight : window.innerHeight;
+    const vv = window.visualViewport;
+    const w = parent ? parent.clientWidth : vv ? vv.width : window.innerWidth;
+    const h = parent ? parent.clientHeight : vv ? vv.height : window.innerHeight;
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);
-    this.width = Math.max(1, w);
-    this.height = Math.max(1, h);
+    this.width = Math.max(1, Math.round(w));
+    this.height = Math.max(1, Math.round(h));
 
     this.canvas.width = Math.round(this.width * this.dpr);
     this.canvas.height = Math.round(this.height * this.dpr);
@@ -376,8 +397,8 @@ export class WinterDioramaEngine {
       drawW = this.width;
       drawH = drawW / SCENE_ASPECT;
       drawX = 0;
-      // Anchor slightly lower on ultra-wide screens so the snowy foreground park stays generously visible
-      drawY = (this.height - drawH) * 0.62;
+      // Anchor strongly to the bottom so the foreground snow meadow & creations stay visible on wide/landscape tablets
+      drawY = (this.height - drawH) * 0.96;
     } else {
       drawH = this.height;
       drawW = drawH * SCENE_ASPECT;
